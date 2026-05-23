@@ -1,0 +1,5 @@
+venv/
+zivit.db
+.env
+__pycache__/
+*.pyc

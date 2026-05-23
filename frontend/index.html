@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>זיווית — לוח ניהול</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; }
+  .badge-reminder { background:#dbeafe; color:#1d4ed8; }
+  .badge-ideas    { background:#dcfce7; color:#15803d; }
+  .badge-sent     { background:#f0fdf4; color:#16a34a; }
+  .badge-failed   { background:#fef2f2; color:#dc2626; }
+</style>
+</head>
+<body class="bg-purple-50 min-h-screen">
+
+<header class="bg-purple-700 text-white px-6 py-4 shadow">
+  <div class="max-w-4xl mx-auto flex items-center gap-3">
+    <span class="text-2xl">&#128156;</span>
+    <div>
+      <h1 class="text-xl font-bold">זיווית — סוכנת קשרים</h1>
+      <p class="text-purple-200 text-sm">ניהול הורים ומעקב הודעות</p>
+    </div>
+    <div class="mr-auto">
+      <span id="statusDot" class="inline-block w-2 h-2 rounded-full bg-gray-400 ml-1"></span>
+      <span id="statusText" class="text-sm text-purple-200">בודק...</span>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
+
+  <!-- Add Parent -->
+  <section class="bg-white rounded-xl shadow p-5">
+    <h2 class="text-lg font-bold text-purple-800 mb-4">הוסף הורה חדש</h2>
+    <form id="addForm" class="grid grid-cols-2 gap-3" onsubmit="addParent(event)">
+      <input name="name" placeholder="שם ההורה" required class="border rounded-lg px-3 py-2 text-sm">
+      <input name="email" type="email" placeholder="מייל" required class="border rounded-lg px-3 py-2 text-sm">
+      <input name="child_name" placeholder="שם הילד/ה" required class="border rounded-lg px-3 py-2 text-sm">
+      <input name="child_age" type="number" placeholder="גיל הילד/ה" required min="18" max="60" class="border rounded-lg px-3 py-2 text-sm">
+      <textarea name="context" placeholder="תיאור מצב הקשר (רקע לזיווית)" rows="2"
+        class="col-span-2 border rounded-lg px-3 py-2 text-sm resize-none"></textarea>
+      <button type="submit" class="col-span-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg py-2 text-sm font-medium transition">
+        + הוסף הורה
+      </button>
+    </form>
+  </section>
+
+  <!-- Parents List -->
+  <section class="bg-white rounded-xl shadow p-5">
+    <h2 class="text-lg font-bold text-purple-800 mb-4">הורים</h2>
+    <div id="parentsList" class="space-y-3">
+      <p class="text-gray-400 text-sm">טוען...</p>
+    </div>
+  </section>
+
+  <!-- Message Log Modal -->
+  <div id="logModal" class="hidden fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[80vh] overflow-y-auto m-4 p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="logTitle" class="text-lg font-bold text-purple-800"></h3>
+        <button id="closeModal" class="text-gray-400 hover:text-gray-600 text-xl">&#x2715;</button>
+      </div>
+      <div id="logContent" class="space-y-3"></div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+document.getElementById('closeModal').onclick = function() {
+  document.getElementById('logModal').classList.add('hidden');
+};
+
+async function api(path, opts) {
+  opts = opts || {};
+  var r = await fetch('/api' + path, opts);
+  if (!r.ok) throw new Error(await r.text());
+  if (r.status === 204) return null;
+  return r.json();
+}
+
+async function checkHealth() {
+  try {
+    await api('/health');
+    document.getElementById('statusDot').className = 'inline-block w-2 h-2 rounded-full bg-green-400 ml-1';
+    document.getElementById('statusText').textContent = 'פעיל';
+  } catch(e) {
+    document.getElementById('statusDot').className = 'inline-block w-2 h-2 rounded-full bg-red-400 ml-1';
+    document.getElementById('statusText').textContent = 'לא מחובר';
+  }
+}
+
+async function loadParents() {
+  var parents = await api('/parents');
+  var el = document.getElementById('parentsList');
+  if (!parents.length) {
+    el.innerHTML = '<p class="text-gray-400 text-sm">אין הורים עדיין</p>';
+    return;
+  }
+  el.innerHTML = parents.map(function(p) {
+    return '<div class="border rounded-lg p-4 flex flex-col gap-2" id="p' + p.id + '">' +
+      '<div class="flex items-start justify-between">' +
+        '<div>' +
+          '<span class="font-semibold text-gray-800">' + p.name + '</span>' +
+          '<span class="text-gray-400 text-sm mx-2">&#8226;</span>' +
+          '<span class="text-sm text-gray-600">' + p.email + '</span>' +
+          '<span class="mr-2 px-2 py-0.5 rounded text-xs ' + (p.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500') + '">' + (p.active ? 'פעיל' : 'מושהה') + '</span>' +
+        '</div>' +
+        '<div class="flex gap-2">' +
+          '<button data-id="' + p.id + '" data-active="' + p.active + '" class="toggle-btn text-xs px-2 py-1 border rounded hover:bg-gray-50">' + (p.active ? 'השהה' : 'הפעל') + '</button>' +
+          '<button data-id="' + p.id + '" class="delete-btn text-xs px-2 py-1 border border-red-200 text-red-500 rounded hover:bg-red-50">מחק</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="text-sm text-gray-600">ילד/ה: <strong>' + p.child_name + '</strong>, גיל ' + p.child_age +
+        (p.context ? '<span class="text-gray-400"> — ' + p.context.substring(0,60) + (p.context.length>60?'...':'') + '</span>' : '') +
+      '</div>' +
+      '<div class="flex gap-2 flex-wrap">' +
+        '<button data-id="' + p.id + '" class="reminder-btn text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1 rounded-full transition">&#128233; שלח תזכורת עכשיו</button>' +
+        '<button data-id="' + p.id + '" class="ideas-btn text-xs bg-green-50 hover:bg-green-100 text-green-700 px-3 py-1 rounded-full transition">&#128161; שלח רעיונות עכשיו</button>' +
+        '<button data-id="' + p.id + '" data-name="' + p.name + '" class="logs-btn text-xs bg-purple-50 hover:bg-purple-100 text-purple-700 px-3 py-1 rounded-full transition">&#128203; היסטוריה</button>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  document.querySelectorAll('.toggle-btn').forEach(function(btn) {
+    btn.onclick = function() { toggleActive(parseInt(btn.dataset.id), btn.dataset.active === 'true'); };
+  });
+  document.querySelectorAll('.delete-btn').forEach(function(btn) {
+    btn.onclick = function() { deleteParent(parseInt(btn.dataset.id)); };
+  });
+  document.querySelectorAll('.reminder-btn').forEach(function(btn) {
+    btn.onclick = function() { sendNow(parseInt(btn.dataset.id), 'reminder', btn); };
+  });
+  document.querySelectorAll('.ideas-btn').forEach(function(btn) {
+    btn.onclick = function() { sendNow(parseInt(btn.dataset.id), 'ideas', btn); };
+  });
+  document.querySelectorAll('.logs-btn').forEach(function(btn) {
+    btn.onclick = function() { showLogs(parseInt(btn.dataset.id), btn.dataset.name); };
+  });
+}
+
+async function addParent(e) {
+  e.preventDefault();
+  var fd = new FormData(e.target);
+  var data = Object.fromEntries(fd);
+  data.child_age = parseInt(data.child_age);
+  try {
+    await api('/parents', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data) });
+    e.target.reset();
+    loadParents();
+  } catch(err) { alert('שגיאה: ' + err.message); }
+}
+
+async function toggleActive(id, current) {
+  await api('/parents/' + id, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({active: !current}) });
+  loadParents();
+}
+
+async function deleteParent(id) {
+  if (!confirm('למחוק הורה זה?')) return;
+  await api('/parents/' + id, { method:'DELETE' });
+  loadParents();
+}
+
+async function sendNow(id, type, btn) {
+  var origText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = type === 'reminder' ? 'שולח...' : 'מייצר...';
+  try {
+    var r = await api('/parents/' + id + '/send-' + type, { method:'POST' });
+    alert('נשלח! נושא: ' + r.subject);
+    loadParents();
+  } catch(err) { alert('שגיאה: ' + err.message); }
+  finally { btn.disabled = false; btn.textContent = origText; }
+}
+
+async function showLogs(id, name) {
+  document.getElementById('logTitle').textContent = 'היסטוריה — ' + name;
+  document.getElementById('logContent').innerHTML = '<p class="text-gray-400 text-sm">טוען...</p>';
+  document.getElementById('logModal').classList.remove('hidden');
+  var logs = await api('/parents/' + id + '/messages');
+  var el = document.getElementById('logContent');
+  if (!logs.length) { el.innerHTML = '<p class="text-gray-400 text-sm">אין הודעות עדיין</p>'; return; }
+  el.innerHTML = logs.map(function(l) {
+    return '<div class="border rounded-lg p-3 space-y-1">' +
+      '<div class="flex items-center gap-2">' +
+        '<span class="text-xs px-2 py-0.5 rounded ' + (l.type==='reminder'?'badge-reminder':'badge-ideas') + '">' + (l.type==='reminder'?'תזכורת':'רעיונות') + '</span>' +
+        '<span class="text-xs px-2 py-0.5 rounded ' + (l.status==='sent'?'badge-sent':'badge-failed') + '">' + (l.status==='sent'?'נשלח':'נכשל') + '</span>' +
+        '<span class="text-xs text-gray-400">' + new Date(l.sent_at).toLocaleString('he-IL') + '</span>' +
+      '</div>' +
+      '<p class="text-sm font-medium">' + l.subject + '</p>' +
+      '<p class="text-xs text-gray-500 whitespace-pre-line">' + l.content.substring(0,200) + (l.content.length>200?'...':'') + '</p>' +
+    '</div>';
+  }).join('');
+}
+
+checkHealth();
+loadParents();
+setInterval(checkHealth, 30000);
+</script>
+</body>
+</html>

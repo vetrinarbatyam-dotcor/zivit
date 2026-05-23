@@ -1,0 +1,17 @@
+[Unit]
+Description=Zivit Parent-Child Relationship Agent
+After=network.target
+
+[Service]
+Type=simple
+User=claude-user
+WorkingDirectory=/home/claude-user/zivit
+EnvironmentFile=/home/claude-user/zivit/.env
+ExecStart=/home/claude-user/zivit/venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 3065
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
